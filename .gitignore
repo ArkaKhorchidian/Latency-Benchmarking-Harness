@@ -1,0 +1,12 @@
+build/
+build-*/
+*.o
+*.a
+*.so
+*.csv
+!results/sample_results.md
+__pycache__/
+*.pyc
+.DS_Store
+*.png
+*.pdf

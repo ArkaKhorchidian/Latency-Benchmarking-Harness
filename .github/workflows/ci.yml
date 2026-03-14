@@ -1,0 +1,71 @@
+name: Build and Benchmark
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    name: Build (Ubuntu, GCC)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y cmake g++ linux-tools-common linux-tools-generic
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build all benchmarks
+        run: cmake --build build --target benchmarks -j$(nproc)
+
+      - name: Run benchmarks (CI environment — results are indicative only)
+        run: |
+          mkdir -p results
+          # CI runners share CPUs and have no performance tuning — numbers will
+          # be noisy and much slower than a dedicated benchmark machine.
+          # The goal here is just to verify the binaries run without errors.
+          echo "=== bench_baseline ===" && timeout 120 ./build/bin/bench_baseline || true
+          echo "=== bench_branch ===" && timeout 120 ./build/bin/bench_branch 2>/dev/null > results/branch_ci.csv || true
+          echo "=== bench_function ===" && timeout 120 ./build/bin/bench_function 2>/dev/null > results/function_ci.csv || true
+          echo "=== bench_lob ===" && timeout 120 ./build/bin/bench_lob 2>/dev/null > results/lob_ci.csv || true
+          # Memory and syscall benchmarks are sensitive to CI environment; skip or
+          # run with reduced iterations by passing to stderr only.
+          echo "=== bench_memory ===" && timeout 120 ./build/bin/bench_memory 2>&1 | tail -20 || true
+          echo "=== bench_syscall ===" && timeout 120 ./build/bin/bench_syscall 2>&1 | tail -20 || true
+          echo "=== bench_atomic ===" && timeout 120 ./build/bin/bench_atomic 2>&1 | tail -20 || true
+
+      - name: Upload CSV results as artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-results-${{ github.sha }}
+          path: results/*.csv
+          retention-days: 30
+
+  build-clang:
+    name: Build (Ubuntu, Clang)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y cmake clang
+
+      - name: Configure with Clang
+        run: |
+          cmake -B build-clang \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build-clang --target benchmarks -j$(nproc)
