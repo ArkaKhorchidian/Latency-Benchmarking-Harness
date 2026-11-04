@@ -2,7 +2,7 @@
 
 A low-level C++ latency measurement framework using RDTSC-based cycle counting. Benchmarks the operations that determine performance in latency-sensitive systems: cache hierarchy access patterns, syscall overhead, atomic contention, branch misprediction cost, and function dispatch overhead.
 
-Built as the third piece of a quant systems portfolio alongside a [limit order book simulator](https://github.com) and [market impact model](https://github.com). The LOB benchmark (`bench_lob`) directly validates the order book's hot-path performance claims.
+Built as the third piece of a quant systems portfolio alongside a [limit order book simulator](https://github.com/ArkaKhorchidian/Limit-Order-Book-Simulator) and [market impact model](https://github.com/ArkaKhorchidian/Market-Impact-Optimal-Execution-Model). The LOB benchmark (`bench_lob`) directly validates the order book's hot-path performance claims.
 
 ---
 
