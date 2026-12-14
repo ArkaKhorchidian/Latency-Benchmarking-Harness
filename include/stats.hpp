@@ -12,6 +12,7 @@
 // a small amount of precision (due to bucket width) for O(1) recording.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 #include <numeric>
@@ -32,7 +33,15 @@ inline double percentile(std::vector<uint64_t> samples, double p) {
     std::sort(samples.begin(), samples.end());
     if (p == 0.0) return static_cast<double>(samples.front());
     if (p == 1.0) return static_cast<double>(samples.back());
-    const std::size_t idx = static_cast<std::size_t>(p * static_cast<double>(samples.size() - 1));
+    // Nearest rank: the smallest sample with at least p * n samples at or
+    // below it, i.e. rank ceil(p * n) (1-based). The small epsilon keeps
+    // exact products such as 0.7 * 10 = 7.000000000000001 from rounding up.
+    // (floor(p * (n - 1)) undershoots the tail: p99.99 of 1000 samples
+    // returned the 999th value instead of the maximum.)
+    const double n = static_cast<double>(samples.size());
+    const double rank = std::ceil(p * n - 1e-9);
+    std::size_t idx = rank < 1.0 ? 0 : static_cast<std::size_t>(rank) - 1;
+    if (idx >= samples.size()) idx = samples.size() - 1;
     return static_cast<double>(samples[idx]);
 }
 
