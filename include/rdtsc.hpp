@@ -40,15 +40,24 @@
 inline uint64_t rdtsc_start() {
     uint32_t lo, hi;
     __asm__ volatile (
+        "xor %%eax, %%eax\n\t"  // CPUID leaf 0.
         "CPUID\n\t"             // Serialize: wait for all prior instructions to retire.
                                 // Prevents the CPU from starting RDTSC speculatively.
         "RDTSC\n\t"             // Read TSC into EDX:EAX (EDX = high 32 bits).
         "mov %%eax, %0\n\t"    // Save low 32 bits.
         "mov %%edx, %1\n\t"    // Save high 32 bits.
         : "=r"(lo), "=r"(hi)   // Outputs.
-        : "a"(0)                // CPUID leaf 0 (EAX=0 input).
-        : "ebx", "ecx", "edx"  // Clobbers: CPUID writes EBX, ECX, EDX.
-                                // EAX is an output operand, not a clobber.
+        :
+        : "rax", "rbx", "rcx", "rdx",  // Clobbers: CPUID writes all four, RDTSC
+                                // writes EAX/EDX. Declaring them as clobbers
+                                // (rather than passing EAX as an input-only
+                                // operand) keeps the compiler from placing lo/hi
+                                // in these registers or assuming EAX is unchanged.
+          "memory"              // Compiler fence: memory accesses of the code
+                                // under test may not be hoisted above the start
+                                // of the timed window. (CPUID only orders the
+                                // CPU; without this the compiler itself can move
+                                // a load out of the window.)
     );
     return (static_cast<uint64_t>(hi) << 32) | lo;
 }
@@ -85,12 +94,19 @@ inline uint64_t rdtsc_end() {
                                 // not on subsequent ones. Writes TSC to EDX:EAX.
         "mov %%eax, %0\n\t"    // Save low 32 bits before CPUID trashes EAX.
         "mov %%edx, %1\n\t"    // Save high 32 bits before CPUID trashes EDX.
+        "xor %%eax, %%eax\n\t"  // CPUID leaf 0.
         "CPUID\n\t"             // Full serialize: prevents later instructions from
                                 // migrating before RDTSCP. Without this, post-loop
                                 // cleanup code could execute before we read TSC.
         : "=r"(lo), "=r"(hi)   // Outputs.
-        : "a"(0)                // CPUID leaf 0 (EAX=0 input).
-        : "ebx", "ecx", "edx"  // Clobbers: RDTSCP writes ECX; CPUID writes all.
+        :
+        : "rax", "rbx", "rcx", "rdx",  // Clobbers: RDTSCP writes EAX/EDX/ECX and
+                                // CPUID writes all four. lo/hi must not be
+                                // allocated to any of them, or CPUID would
+                                // overwrite the saved timestamp.
+          "memory"              // Compiler fence: memory accesses of the code
+                                // under test may not be sunk below the end of
+                                // the timed window.
     );
     return (static_cast<uint64_t>(hi) << 32) | lo;
 }
