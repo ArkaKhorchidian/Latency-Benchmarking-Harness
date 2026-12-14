@@ -9,10 +9,10 @@
 //      instruction — O(1) and branch-free.
 //   4. Percentile queries computed from bucket counts in O(BUCKETS) time.
 //
-// Bucket layout:
-//   Bucket 0: cycles == 0
-//   Bucket 1: cycles == 1
-//   Bucket k: 2^(k-1) <= cycles < 2^k  (for k >= 2)
+// Bucket layout (bucket = floor(log2(cycles)), see bucket_for()):
+//   Bucket 0: cycles in {0, 1}
+//   Bucket k: 2^k <= cycles < 2^(k+1)  (for k >= 1)
+// Reported values are the bucket's exclusive upper bound, 2^(k+1).
 //
 // With 64 buckets this covers 0 to ~1.8 * 10^19 cycles — effectively unbounded
 // for any practical latency measurement. At 4 GHz, bucket 63 starts at ~4.6 * 10^9
@@ -65,9 +65,9 @@ public:
     // percentile(p) — compute the p-th percentile (p in [0.0, 1.0]).
     //
     // Returns the *upper bound* of the bucket containing the p-th sample,
-    // which is 2^bucket cycles. This gives a slight overestimate but is
-    // standard for power-of-2 histograms. For p99 in practice the error
-    // is < 50% of one bucket width, typically < 5–10 cycles.
+    // which is 2^(bucket+1) cycles (bucket k holds [2^k, 2^(k+1))). This is
+    // an overestimate by at most one bucket width, never an underestimate,
+    // which is standard for power-of-2 histograms.
     //
     // Not real-time safe (iterates all buckets). Call from reporting code only.
     // -----------------------------------------------------------------------
@@ -75,17 +75,19 @@ public:
         const uint64_t total = total_count();
         if (total == 0) return 0.0;
 
-        const uint64_t target = static_cast<uint64_t>(p * static_cast<double>(total));
+        // 0-based rank of the p-th sample. Clamp so p = 1.0 selects the last
+        // sample instead of running past every bucket.
+        uint64_t target = static_cast<uint64_t>(p * static_cast<double>(total));
+        if (target >= total) target = total - 1;
         uint64_t cumulative = 0;
 
         for (int i = 0; i < BUCKETS; ++i) {
             cumulative += counts_[i].load(std::memory_order_relaxed);
             if (cumulative > target) {
-                // Upper bound of bucket i: 2^i cycles (or 0 for bucket 0).
-                return (i == 0) ? 1.0 : static_cast<double>(1ULL << i);
+                return bucket_upper(i);
             }
         }
-        return static_cast<double>(1ULL << (BUCKETS - 1));
+        return bucket_upper(BUCKETS - 1);
     }
 
     uint64_t total_count() const {
@@ -97,7 +99,7 @@ public:
     uint64_t max_cycles() const {
         for (int i = BUCKETS - 1; i >= 0; --i) {
             if (counts_[i].load(std::memory_order_relaxed) > 0) {
-                return (i == 0) ? 1ULL : (1ULL << i);
+                return bucket_upper_u64(i);
             }
         }
         return 0;
@@ -116,7 +118,7 @@ public:
         for (int i = 0; i < BUCKETS; ++i) {
             const uint64_t cnt = counts_[i].load(std::memory_order_relaxed);
             if (cnt > 0) {
-                const uint64_t upper = (i == 0) ? 1ULL : (1ULL << i);
+                const uint64_t upper = bucket_upper_u64(i);
                 os << upper << "," << cnt << "\n";
             }
         }
@@ -155,6 +157,15 @@ public:
     }
 
 private:
+    // Exclusive upper bound of bucket i: 2^(i+1) cycles.
+    static double bucket_upper(int i) {
+        return std::ldexp(1.0, i + 1);
+    }
+    // Same, saturated to uint64_t (2^64 does not fit for the last bucket).
+    static uint64_t bucket_upper_u64(int i) {
+        return (i + 1 >= 64) ? UINT64_MAX : (1ULL << (i + 1));
+    }
+
     static int bucket_for(uint64_t cycles) {
         // __builtin_clzll: count leading zeros of a 64-bit value.
         // 63 - clz gives the position of the most significant set bit, i.e., floor(log2).
