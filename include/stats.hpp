@@ -12,11 +12,13 @@
 // a small amount of precision (due to bucket width) for O(1) recording.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 #include <numeric>
 #include <cassert>
 #include <ostream>
+#include <string_view>
 
 namespace stats {
 
